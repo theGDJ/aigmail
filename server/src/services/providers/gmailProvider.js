@@ -18,6 +18,7 @@ import { AppError, upstream } from '../../lib/errors.js';
 import prisma from '../../lib/prisma.js';
 import createLogger from '../../lib/logger.js';
 import { parseGmailMessage } from '../emailParser.js';
+import { encryptToken, decryptToken, isEncryptedToken } from '../../lib/tokenEncryption.js';
 
 const log = createLogger('gmail');
 
@@ -62,10 +63,16 @@ const authorizedClient = async (account) => {
     throw new AppError('This email account has no stored Google tokens.', 409, 'RECONNECT_REQUIRED');
   }
 
+  const accessToken = decryptToken(account.accessToken);
+  const refreshToken = decryptToken(account.refreshToken);
+  // Opportunistically migrate legacy plaintext on first provider access.
+  if ((account.accessToken && !isEncryptedToken(account.accessToken)) || (account.refreshToken && !isEncryptedToken(account.refreshToken))) {
+    await prisma.emailAccount.update({ where: { id: account.id }, data: { accessToken: encryptToken(accessToken), refreshToken: encryptToken(refreshToken) } });
+  }
   const client = createOAuthClient();
   client.setCredentials({
-    access_token: account.accessToken || undefined,
-    refresh_token: account.refreshToken || undefined,
+    access_token: accessToken || undefined,
+    refresh_token: refreshToken || undefined,
     expiry_date: account.tokenExpiry ? account.tokenExpiry.getTime() : undefined,
   });
 
@@ -78,7 +85,7 @@ const authorizedClient = async (account) => {
       await prisma.emailAccount.update({
         where: { id: account.id },
         data: {
-          accessToken: credentials.access_token || account.accessToken,
+          accessToken: encryptToken(credentials.access_token || accessToken),
           tokenExpiry: credentials.expiry_date ? new Date(credentials.expiry_date) : null,
         },
       });
@@ -141,6 +148,7 @@ export const getMessage = async (account, externalId) => {
     const { data } = await gmail.users.messages.get({ userId: 'me', id: externalId, format: 'full' });
     return parseGmailMessage(data);
   } catch (err) {
+    if (Number(err?.response?.status || err?.code) === 404) throw new AppError('Gmail message not found', 404, 'MESSAGE_NOT_FOUND');
     throw wrap(err, 'get');
   }
 };

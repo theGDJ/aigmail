@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import emailController from '../controllers/emailController.js';
+import { requirePremium } from '../lib/premium.js';
 import { validate } from '../middleware/validate.js';
 import { CATEGORIES, PRIORITIES, SUMMARY_LENGTHS, LANGUAGE_CODES } from '../config/constants.js';
 
@@ -17,6 +18,7 @@ const listSchema = z.object({
     priority: z.enum(PRIORITIES).optional(),
     sort: z.enum(['newest', 'oldest', 'unread']).optional(),
     accountId: z.string().optional(),
+    excludePinned: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
     unreadOnly: z.coerce.boolean().optional(),
     importantOnly: z.coerce.boolean().optional(),
     actionRequired: z.coerce.boolean().optional(),
@@ -72,8 +74,8 @@ const reanalyzeSchema = z.object({
 router.get('/', validate(listSchema), emailController.list);
 router.get('/accounts', emailController.accounts);
 router.post('/sync', validate(syncSchema), emailController.sync);
-router.post('/analyze-pending', validate(reanalyzeSchema), emailController.analyzePending);
-router.post('/reanalyze', validate(reanalyzeSchema), emailController.reanalyze);
+router.post('/analyze-pending', requirePremium, validate(reanalyzeSchema), emailController.analyzePending);
+router.post('/reanalyze', requirePremium, validate(reanalyzeSchema), emailController.reanalyze);
 router.patch('/bulk/read', validate(bulkReadSchema), emailController.bulkRead);
 router.get('/:id', validate(idParam), emailController.detail);
 router.patch('/:id/read', validate(readSchema), emailController.setRead);

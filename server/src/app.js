@@ -16,6 +16,8 @@ import { apiLimiter } from './middleware/rateLimit.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import prisma from './lib/prisma.js';
 import digestService from './services/digestService.js';
+import outlookRoutes from './routes/outlookRoutes.js';
+import { requireOutlookToken } from './lib/outlookToken.js';
 
 export const createApp = () => {
   const app = express();
@@ -53,6 +55,10 @@ export const createApp = () => {
   // because GOOGLE_OAUTH_REDIRECT_URI is registered with Google as
   // https://<host>/auth/google/callback.
   app.use('/auth', ensureCsrfCookie, csrfProtection, authRoutes);
+
+  // Pane tokens are sent in an Authorization header, never cookies; keep this
+  // route outside cookie/CSRF auth and require its narrowly scoped token.
+  app.use('/outlook-api', apiLimiter, requireOutlookToken, outlookRoutes);
 
   // JSON API used by the React client.
   app.use('/api', ensureCsrfCookie, apiLimiter, csrfProtection, routes);

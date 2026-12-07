@@ -26,6 +26,23 @@ export const emailApi = {
   accounts: () => api.get('/emails/accounts').then((r) => r.data.accounts),
 };
 
+export const vipApi = {
+  contacts: () => api.get('/vip/contacts').then((r) => r.data),
+  add: (email) => api.post('/vip/contacts', { email }).then((r) => r.data.contact),
+  remove: (id) => api.delete(`/vip/contacts/${id}`).then((r) => r.data),
+  pins: () => api.get('/vip/pins').then((r) => r.data.items),
+  pin: (id) => api.post(`/vip/pins/${id}`).then((r) => r.data),
+  view: (id) => api.post(`/vip/pins/${id}/view`).then((r) => r.data),
+  unpin: (id) => api.delete(`/vip/pins/${id}`).then((r) => r.data),
+};
+
+export const assistantApi = {
+  status: () => api.get('/assistant/index-status').then((r) => r.data),
+  reindex: () => api.post('/assistant/reindex').then((r) => r.data),
+  disable: () => api.post('/assistant/disable').then((r) => r.data),
+  clearHistory: () => api.delete('/assistant/history').then((r) => r.data),
+};
+
 export const aiApi = {
   analyze: (emailId, payload = {}) => api.post(`/ai/analyze/${emailId}`, payload).then((r) => r.data),
   summarize: (emailId, payload = {}) => api.post(`/ai/summarize/${emailId}`, payload).then((r) => r.data),

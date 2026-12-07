@@ -6,7 +6,7 @@
 // ---------------------------------------------------------------------------
 import axios from 'axios';
 
-const readCookie = (name) => {
+export const readCookie = (name) => {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : null;
 };

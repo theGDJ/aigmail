@@ -6,13 +6,17 @@ import authRoutes from './authRoutes.js';
 export { authRoutes };
 import emailRoutes from './emailRoutes.js';
 import aiRoutes from './aiRoutes.js';
+import vipRoutes from './vipRoutes.js';
+import assistantRoutes from './assistantRoutes.js';
+import { issueOutlookToken } from '../lib/outlookToken.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requirePremium } from '../lib/premium.js';
 import { validate } from '../middleware/validate.js';
 import misc from '../controllers/miscControllers.js';
 import authController from '../controllers/authController.js';
 import aiService from '../services/ai/aiService.js';
 import { SUPPORTED_PROVIDERS } from '../services/providers/index.js';
-import { features } from '../config/env.js';
+import { features, env } from '../config/env.js';
 import { CATEGORIES, PRIORITIES, LANGUAGES, SUMMARY_LENGTHS, REPLY_TONES, RISK_LEVELS } from '../config/constants.js';
 
 const router = Router();
@@ -41,6 +45,7 @@ router.get('/meta', (_req, res) => {
       promptVersion: aiService.promptVersion,
     },
     capabilities: {
+      premiumPriceLabel: env.PREMIUM_PRICE_LABEL,
       googleOAuth: features.googleOAuth,
       demoLogin: features.demoLogin,
       mockProvider: features.mockProvider,
@@ -49,8 +54,12 @@ router.get('/meta', (_req, res) => {
   });
 });
 
+router.use('/assistant', assistantRoutes);
+router.use('/vip', vipRoutes);
 router.use('/emails', emailRoutes);
-router.use('/ai', aiRoutes);
+router.use('/ai', requirePremium, aiRoutes);
+// Short-lived, scoped token for the Outlook dialog handoff. Never put it in a URL.
+router.post('/outlook/token', requirePremium, (req, res) => res.set('Cache-Control', 'no-store').json({ token: issueOutlookToken(req.user.id, req.user.sessionVersion ?? 0) }));
 
 // --- tasks ---------------------------------------------------------------
 const taskQuery = z.object({
@@ -95,6 +104,7 @@ router.put('/preferences', validate(preferenceUpdate), misc.writePreferences);
 // --- digest --------------------------------------------------------------
 router.get(
   '/digest',
+  requirePremium,
   validate(z.object({ query: z.object({ date: z.string().optional(), refresh: z.enum(['true', 'false']).optional() }) })),
   misc.digest,
 );

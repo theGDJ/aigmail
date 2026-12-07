@@ -6,6 +6,7 @@ import { setSessionCookies, clearSessionCookies, issueOAuthState, consumeOAuthSt
 import authService from '../services/authService.js';
 import gmailProvider from '../services/providers/gmailProvider.js';
 import { getPreferences } from '../services/preferenceService.js';
+import prisma from '../lib/prisma.js';
 
 export const googleLogin = asyncHandler(async (_req, res) => {
   if (!features.googleOAuth) {
@@ -43,7 +44,9 @@ export const demoLogin = asyncHandler(async (_req, res) => {
   return res.json({ user: authService.serializeUser(user), preference, mode: 'demo' });
 });
 
-export const logout = asyncHandler(async (_req, res) => {
+export const logout = asyncHandler(async (req, res) => {
+  // Revoke all session cookies and pane tokens issued before this sign-out.
+  await prisma.user.update({ where: { id: req.user.id }, data: { sessionVersion: (req.user.sessionVersion ?? 0) + 1 } });
   clearSessionCookies(res);
   return res.json({ success: true });
 });

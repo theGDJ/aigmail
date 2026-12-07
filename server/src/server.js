@@ -3,6 +3,7 @@ import { createApp, startSchedulers } from './app.js';
 import { env, features } from './config/env.js';
 import prisma from './lib/prisma.js';
 import createLogger from './lib/logger.js';
+import { resumeIndexing } from './services/assistant/indexService.js';
 
 const log = createLogger('server');
 
@@ -32,6 +33,7 @@ const server = app.listen(env.PORT, async () => {
   }
 
   startSchedulers();
+  try { resumeIndexing(); } catch { log.error('Unable to resume local assistant indexing'); }
 });
 
 const shutdown = async (signal) => {

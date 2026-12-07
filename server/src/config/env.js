@@ -63,13 +63,19 @@ export const env = {
   GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
   AI_REQUEST_TIMEOUT_MS: int(process.env.AI_REQUEST_TIMEOUT_MS, 45000),
 
-  ENABLE_DEMO_LOGIN: bool(process.env.ENABLE_DEMO_LOGIN, true),
+  TOKEN_ENCRYPTION_KEY: process.env.TOKEN_ENCRYPTION_KEY || '',
+  PREMIUM_PRICE_LABEL: (process.env.PREMIUM_PRICE_LABEL || '').slice(0, 120),
+  ENABLE_DEMO_LOGIN: bool(process.env.ENABLE_DEMO_LOGIN, !isProd),
   ENABLE_MOCK_PROVIDER: bool(process.env.ENABLE_MOCK_PROVIDER, true),
 };
 
-// Feature flags derived from configuration. The app must behave sensibly when
-// credentials are absent: Gmail falls back to the mock provider and AI falls
-// back to the deterministic local engine ("demo mode").
+// Validate security-sensitive production configuration before accepting traffic.
+if (isProd && (env.SESSION_SECRET.length < 32 || env.SESSION_SECRET === 'replace-with-a-long-random-string')) throw new Error('[config] SESSION_SECRET must be a strong secret of at least 32 characters.');
+if (isProd && !env.COOKIE_SECURE) throw new Error('[config] COOKIE_SECURE must be enabled in production.');
+if (googleClientId && googleClientSecret && !/^[0-9a-f]{64}$/i.test(env.TOKEN_ENCRYPTION_KEY)) throw new Error('[config] TOKEN_ENCRYPTION_KEY must be a 64-character hex key when Google OAuth is enabled.');
+if (env.TOKEN_ENCRYPTION_KEY && !/^[0-9a-f]{64}$/i.test(env.TOKEN_ENCRYPTION_KEY)) throw new Error('[config] Invalid TOKEN_ENCRYPTION_KEY.');
+
+// Feature flags derived from configuration.
 export const features = {
   googleOAuth: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
   openai: Boolean(env.OPENAI_API_KEY),

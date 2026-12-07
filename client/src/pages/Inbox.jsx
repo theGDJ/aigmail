@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Outlet, useNavigate, useParams } from 'react-router-dom';
-import { emailApi } from '../services/index.js';
+import { emailApi, vipApi } from '../services/index.js';
+import PinnedSection from '../components/PinnedSection.jsx';
 import { useAsync, useDebounce } from '../hooks/index.js';
 import { EmailListItem } from '../components/EmailListItem.jsx';
 import { EmptyState, ErrorState, Skeleton, Spinner } from '../components/ui.jsx';
@@ -15,6 +16,8 @@ export const Inbox = () => {
   const { id: selectedId } = useParams();
 
   const [search, setSearch] = useState('');
+  const [busyPin, setBusyPin] = useState(null);
+  const [syncError, setSyncError] = useState('');
   const debouncedSearch = useDebounce(search, 350);
 
   const [filters, setFilters] = useState({
@@ -29,7 +32,7 @@ export const Inbox = () => {
   });
 
   const query = useMemo(() => {
-    const params = { limit: 25, page: filters.page, sort: filters.sort };
+    const params = { limit: 25, page: filters.page, sort: filters.sort, excludePinned: true };
     if (debouncedSearch.trim()) params.q = debouncedSearch.trim();
     if (filters.category) params.category = filters.category;
     if (filters.priority) params.priority = filters.priority;
@@ -42,11 +45,32 @@ export const Inbox = () => {
 
   const { data, loading, error, reload } = useAsync(() => emailApi.list(query), [JSON.stringify(query)]);
 
+  const pins = useAsync(() => vipApi.pins(), []);
+
   useEffect(() => {
-    const handler = () => reload().catch(() => {});
+    const handler = () => { reload().catch(() => {}); pins.reload().catch(() => {}); };
     window.addEventListener('inbox:refresh', handler);
     return () => window.removeEventListener('inbox:refresh', handler);
-  }, [reload]);
+  }, [reload, pins.reload]);
+
+  // Keep the visible inbox reasonably fresh without running AI on every poll.
+  // The provider's existing sync window still limits what can be discovered.
+  useEffect(() => {
+    let stopped = false;
+    let running = false;
+    const sync = async () => {
+      if (stopped || running || document.visibilityState === 'hidden') return;
+      running = true;
+      try {
+        await emailApi.sync({ maxResults: 40, analyzeLimit: 0 });
+        if (!stopped) { setSyncError(''); window.dispatchEvent(new CustomEvent('inbox:refresh')); }
+      } catch (err) { if (!stopped) setSyncError(err.message); }
+      finally { running = false; }
+    };
+    sync();
+    const timer = setInterval(sync, 60000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, []);
 
   const toggleRead = async (email) => {
     try {
@@ -55,6 +79,13 @@ export const Inbox = () => {
     } catch (err) {
       toast.error(err.message);
     }
+  };
+
+  const unpin = async (id) => {
+    setBusyPin(id);
+    try { await vipApi.unpin(id); await Promise.all([pins.reload(), reload()]); toast.success('Email unpinned'); }
+    catch (err) { toast.error(err.message); }
+    finally { setBusyPin(null); }
   };
 
   const updateFilter = (patch) => setFilters((prev) => ({ ...prev, ...patch, page: patch.page ?? 1 }));
@@ -167,7 +198,10 @@ export const Inbox = () => {
           </div>
         </div>
 
+        {syncError && <p role="status" className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Automatic sync failed: {syncError}. Retry with Sync inbox.</p>}
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {pins.error && <div className="p-3"><ErrorState error={pins.error} onRetry={() => pins.reload()} /></div>}
+          <PinnedSection pins={pins.data || []} selectedId={selectedId} onUnpin={unpin} busyId={busyPin} />
           {loading && !data ? (
             <div className="space-y-3 p-4">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -188,7 +222,7 @@ export const Inbox = () => {
             ))
           ) : (
             <EmptyState
-              title="No emails match these filters"
+              title={pins.data?.length ? 'No other emails match these filters' : 'No emails match these filters'}
               description="Try clearing the filters or syncing your mailbox again."
               icon="🔍"
             />
@@ -231,7 +265,7 @@ export const Inbox = () => {
       {/* Detail column */}
       <div className={`min-w-0 flex-1 overflow-y-auto ${selectedId ? 'block' : 'hidden lg:block'}`}>
         {selectedId ? (
-          <Outlet context={{ onChanged: () => reload().catch(() => {}) }} />
+          <Outlet context={{ onChanged: () => { reload().catch(() => {}); pins.reload().catch(() => {}); } }} />
         ) : (
           <div className="card flex h-full items-center justify-center">
             <EmptyState

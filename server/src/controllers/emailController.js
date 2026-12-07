@@ -2,6 +2,7 @@
 import { asyncHandler } from '../lib/errors.js';
 import emailService from '../services/emailService.js';
 import aiService from '../services/ai/aiService.js';
+import { hasPremium } from '../lib/premium.js';
 import { getPreferences } from '../services/preferenceService.js';
 
 export const list = asyncHandler(async (req, res) => {
@@ -17,11 +18,11 @@ export const detail = asyncHandler(async (req, res) => {
 export const sync = asyncHandler(async (req, res) => {
   const preference = await getPreferences(req.user.id);
   const summary = await emailService.syncEmails(req.user.id, req.body || {});
-  const analyzed = await emailService.analyzeMissingSummaries(req.user.id, {
+  const analyzed = hasPremium(req.user) ? await emailService.analyzeMissingSummaries(req.user.id, {
     limit: req.body?.analyzeLimit ?? 10,
     summaryLength: preference.summaryLength,
     language: preference.language,
-  });
+  }) : null;
   res.json({ sync: summary, analysis: analyzed });
 });
 

@@ -17,6 +17,6 @@ router.post('/demo', authLimiter, authController.demoLogin);
 
 // Session
 router.get('/me', requireAuth, authController.me);
-router.post('/logout', authController.logout);
+router.post('/logout', requireAuth, authController.logout);
 
 export default router;
