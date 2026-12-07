@@ -72,6 +72,8 @@ model User {
   email        String   @unique
   profileImage String?
   googleId     String?  @unique
+  sessionVersion Int?   @default(0)
+  premiumExpiresAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -79,6 +81,21 @@ model User {
   preference    Preference?
   notifications Notification[]
   digests       Digest[]
+  vipContacts   VipContact[]
+}
+
+// Unique slots enforce the per-user limit even when requests race.
+model VipContact {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  email     String
+  slot      Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, email])
+  @@unique([userId, slot])
+  @@index([userId])
 }
 
 model EmailAccount {
@@ -97,9 +114,20 @@ model EmailAccount {
 
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   emails Email[]
+  pinSuppressions PinSuppression[]
 
   @@unique([provider, email])
   @@index([userId])
+}
+
+// Preserve explicit cache deletions across a subsequent provider sync.
+model PinSuppression {
+  id         String       @id @default(auto()) @map("_id") @db.ObjectId
+  accountId  String       @db.ObjectId
+  externalId String
+  account    EmailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, externalId])
 }
 
 model Email {
@@ -116,6 +144,9 @@ model Email {
   receivedAt     DateTime
   isRead         Boolean  @default(false)
   isStarred      Boolean  @default(false)
+  isPinned       Boolean? @default(false)
+  pinViewedAt    DateTime?
+  pinSource      String?
   hasAttachments Boolean  @default(false)
   labels         String[] @default([])
   createdAt      DateTime @default(now())

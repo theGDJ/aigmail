@@ -15,6 +15,7 @@ export const requireAuth = async (req, _res, next) => {
       include: { preference: true },
     });
     if (!user) throw unauthorized('Account no longer exists');
+    if ((payload.sv ?? 0) !== (user.sessionVersion ?? 0)) throw unauthorized('Session has been revoked, please sign in again');
 
     req.user = user;
     next();

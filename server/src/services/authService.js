@@ -11,11 +11,13 @@ import { env, features } from '../config/env.js';
 import { AppError, badRequest } from '../lib/errors.js';
 import createLogger from '../lib/logger.js';
 import gmailProvider from './providers/gmailProvider.js';
+import { encryptToken, decryptToken } from '../lib/tokenEncryption.js';
+import { hasPremium } from '../lib/premium.js';
 
 const log = createLogger('auth');
 
 export const DEMO_USER = {
-  email: 'demo.user@gmail.com',
+  email: 'demo@aigmail.invalid',
   name: 'Demo User',
   profileImage: null,
 };
@@ -27,6 +29,8 @@ const publicUser = (user) => ({
   profileImage: user.profileImage,
   createdAt: user.createdAt,
   hasGoogle: Boolean(user.googleId),
+  premium: hasPremium(user),
+  premiumExpiresAt: user.premiumExpiresAt || null,
 });
 
 export const serializeUser = publicUser;
@@ -41,7 +45,10 @@ const ensurePreference = (userId) =>
  */
 export const loginWithGoogle = async (code) => {
   const { tokens, profile } = await gmailProvider.exchangeCode(code);
-  if (!profile?.email) throw badRequest('Google did not return an email address');
+  if (!profile?.email || !profile?.id || profile.verified_email !== true) throw badRequest('Google did not return a verified identity.');
+  if (profile.email.toLowerCase() === DEMO_USER.email) throw badRequest('This identity cannot be used for Google sign-in.');
+  const previous = await prisma.user.findUnique({ where: { email: profile.email.toLowerCase() } });
+  if (previous?.googleId && previous.googleId !== profile.id) throw new AppError('This email is already linked to another Google identity.', 403, 'IDENTITY_MISMATCH');
 
   const user = await prisma.user.upsert({
     where: { email: profile.email.toLowerCase() },
@@ -64,9 +71,9 @@ export const loginWithGoogle = async (code) => {
   });
 
   const tokenData = {
-    accessToken: tokens.access_token || null,
+    accessToken: tokens.access_token ? encryptToken(tokens.access_token) : null,
     // Google only returns a refresh token on first consent (or with prompt=consent).
-    refreshToken: tokens.refresh_token || account?.refreshToken || null,
+    refreshToken: tokens.refresh_token ? encryptToken(tokens.refresh_token) : account?.refreshToken ? encryptToken(decryptToken(account.refreshToken)) : null,
     tokenExpiry: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
     scope: tokens.scope || null,
   };

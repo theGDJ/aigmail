@@ -18,13 +18,14 @@ const baseCookie = {
 };
 
 export const signSession = (user) =>
-  jwt.sign({ sub: user.id, email: user.email }, env.SESSION_SECRET, {
+  jwt.sign({ sub: user.id, email: user.email, sv: user.sessionVersion ?? 0 }, env.SESSION_SECRET, {
     expiresIn: Math.floor(env.SESSION_TTL_MS / 1000),
+    algorithm: 'HS256',
   });
 
 export const verifySession = (token) => {
   try {
-    return jwt.verify(token, env.SESSION_SECRET);
+    return jwt.verify(token, env.SESSION_SECRET, { algorithms: ['HS256'] });
   } catch {
     return null;
   }

@@ -5,6 +5,7 @@ import { notificationApi, emailApi } from '../services/index.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { initials, formatDate } from '../utils/format.js';
 import { Spinner } from './ui.jsx';
+import MailAssistant from './MailAssistant.jsx';
 
 const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: '📊' },
@@ -235,6 +236,7 @@ export const Layout = () => {
           <Outlet />
         </main>
       </div>
+      {user?.premium && <MailAssistant key={user?.id} />}
     </div>
   );
 };

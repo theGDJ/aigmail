@@ -7,6 +7,7 @@ import { AppError, notFound } from '../lib/errors.js';
 import createLogger from '../lib/logger.js';
 import { getProviderForAccount } from './providers/index.js';
 import aiService from './ai/aiService.js';
+import { listVips, shouldAutoPin } from './vipService.js';
 
 const log = createLogger('email');
 
@@ -72,6 +73,7 @@ export const syncEmails = async (userId, { accountId, maxResults = 30, query } =
   let created = 0;
   let updated = 0;
   let fetched = 0;
+  const vipContacts = await listVips(userId);
 
   for (const account of accounts) {
     const provider = getProviderForAccount(account);
@@ -85,9 +87,12 @@ export const syncEmails = async (userId, { accountId, maxResults = 30, query } =
         select: { id: true },
       });
 
+      const suppression = !existing ? await prisma.pinSuppression.findUnique({ where: { accountId_externalId: { accountId: account.id, externalId: email.externalId } } }) : null;
+      const eligiblePin = !suppression && shouldAutoPin(email, vipContacts);
+      const archived = provider.id === 'gmail' && (!email.labels.includes('INBOX') || email.labels.includes('TRASH') || email.labels.includes('SPAM'));
       await prisma.email.upsert({
         where: { accountId_externalId: { accountId: account.id, externalId: email.externalId } },
-        create: { accountId: account.id, ...email },
+        create: { accountId: account.id, ...email, ...(eligiblePin ? { isPinned: true, pinSource: 'VIP' } : {}) },
         update: {
           subject: email.subject,
           body: email.body,
@@ -95,10 +100,30 @@ export const syncEmails = async (userId, { accountId, maxResults = 30, query } =
           labels: email.labels,
           isStarred: email.isStarred,
           hasAttachments: email.hasAttachments,
+          ...(archived ? { isPinned: false, pinViewedAt: null, pinSource: null } : {}),
         },
       });
       if (existing) updated += 1;
       else created += 1;
+    }
+
+    if (provider.id === 'gmail') {
+      const pinned = await prisma.email.findMany({ where: { accountId: account.id, isPinned: true }, select: { id: true, externalId: true } });
+      for (const pin of pinned) {
+        try {
+          const remote = await provider.getMessage(account, pin.externalId);
+          if (!remote.labels.includes('INBOX') || remote.labels.includes('TRASH') || remote.labels.includes('SPAM')) {
+            await prisma.email.updateMany({ where: { id: pin.id, isPinned: true }, data: { labels: remote.labels, isPinned: false, pinViewedAt: null, pinSource: null } });
+          }
+        } catch (err) {
+          if (err.code === 'MESSAGE_NOT_FOUND') {
+            await prisma.email.updateMany({ where: { id: pin.id, isPinned: true }, data: { isPinned: false, pinViewedAt: null, pinSource: null } });
+          } else {
+            // Never infer deletion from a transient provider or authorization failure.
+            log.warn('Pinned message reconciliation failed', { emailId: pin.id, message: err.message });
+          }
+        }
+      }
     }
 
     await prisma.emailAccount.update({
@@ -117,6 +142,9 @@ export const syncEmails = async (userId, { accountId, maxResults = 30, query } =
     }
   }
 
+  // Indexing is opt-in and never blocks mailbox sync on model failures.
+  try { const { onMailboxChanged } = await import('./assistant/indexService.js'); onMailboxChanged(userId); }
+  catch { log.warn('Could not queue local assistant indexing'); }
   return { fetched, created, updated, accounts: accounts.length };
 };
 
@@ -125,6 +153,7 @@ export const syncEmails = async (userId, { accountId, maxResults = 30, query } =
  * Bounded on purpose: AI work is expensive, so sync never analyzes everything.
  */
 export const analyzeMissingSummaries = async (userId, { limit = 8, summaryLength = 'MEDIUM', language = 'EN' } = {}) => {
+  if (Number(limit) === 0) return { pending: 0, analyzed: 0 };
   const pending = await prisma.email.findMany({
     where: { account: { userId }, summary: null },
     orderBy: { receivedAt: 'desc' },
@@ -183,6 +212,7 @@ const buildWhere = (userId, filters) => {
   const where = { account: { userId } };
   const and = [];
 
+  if (filters.excludePinned) and.push({ OR: [{ isPinned: false }, { isPinned: null }, { isPinned: { isSet: false } }] });
   if (filters.accountId) and.push({ accountId: filters.accountId });
   if (filters.unreadOnly) and.push({ isRead: false });
   if (filters.category) and.push({ summary: { is: { category: filters.category } } });
@@ -263,6 +293,9 @@ export const serializeEmail = (email, { includeBody = false, includeAccount = fa
   receivedAt: email.receivedAt,
   isRead: email.isRead,
   isStarred: email.isStarred,
+  isPinned: email.isPinned === true,
+  pinViewedAt: email.pinViewedAt || null,
+  pinSource: email.pinSource || null,
   hasAttachments: email.hasAttachments,
   labels: email.labels,
   ...(includeBody ? { body: email.body } : {}),
@@ -320,7 +353,10 @@ export const setReadStatus = async (userId, id, isRead) => {
     throw err;
   }
 
-  return prisma.email.update({ where: { id }, data: { isRead } });
+  const updated = await prisma.email.update({ where: { id }, data: { isRead } });
+  try { const { onMailboxChanged } = await import('./assistant/indexService.js'); onMailboxChanged(userId); }
+  catch { log.warn('Could not queue local assistant indexing'); }
+  return updated;
 };
 
 export const bulkSetRead = async (userId, ids, isRead) => {
@@ -359,9 +395,20 @@ export const sendReply = async (userId, emailId, { body, subject, to }) => {
 };
 
 export const deleteEmail = async (userId, id) => {
-  const email = await prisma.email.findFirst({ where: { id, account: { userId } }, select: { id: true } });
+  const email = await prisma.email.findFirst({ where: { id, account: { userId } }, select: { id: true, accountId: true, externalId: true } });
   if (!email) throw notFound('Email not found');
-  await prisma.email.delete({ where: { id } });
+  // Remove derived data first: if removal fails, do not claim deletion succeeded.
+  const { onEmailDeleted, onEmailDeleteFailed } = await import('./assistant/indexService.js');
+  onEmailDeleted(userId, id);
+  try {
+    await prisma.$transaction([
+      prisma.pinSuppression.upsert({ where: { accountId_externalId: { accountId: email.accountId, externalId: email.externalId } }, create: { accountId: email.accountId, externalId: email.externalId }, update: {} }),
+      prisma.email.delete({ where: { id } }),
+    ]);
+  } catch (error) {
+    onEmailDeleteFailed(userId, id);
+    throw error;
+  }
   return { deleted: true };
 };
 

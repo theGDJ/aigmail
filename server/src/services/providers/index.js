@@ -10,7 +10,6 @@
 // Every provider implements: listMessages, getMessage, setRead, sendMessage,
 // getProfile. Nothing outside this folder knows about Gmail-specific types.
 // ---------------------------------------------------------------------------
-import { features } from '../../config/env.js';
 import { AppError } from '../../lib/errors.js';
 import gmailProvider from './gmailProvider.js';
 import mockProvider from './mockProvider.js';
@@ -30,8 +29,7 @@ export const SUPPORTED_PROVIDERS = Object.keys(PROVIDERS).filter((key) => !PROVI
 
 /**
  * Returns the provider implementation for an email account.
- * A GMAIL account silently falls back to the mock provider while Google
- * credentials are absent, which keeps the app usable end to end.
+ * Real accounts never silently fall back to simulated mail.
  */
 export const getProviderForAccount = (account) => {
   const provider = PROVIDERS[account?.provider || 'MOCK'];
@@ -43,7 +41,6 @@ export const getProviderForAccount = (account) => {
       'PROVIDER_NOT_IMPLEMENTED',
     );
   }
-  if (account?.provider === 'GMAIL' && !features.googleOAuth && features.mockProvider) return mockProvider;
   return provider;
 };
 

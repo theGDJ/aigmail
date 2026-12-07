@@ -6,6 +6,7 @@
 // ---------------------------------------------------------------------------
 import prisma from '../lib/prisma.js';
 import createLogger from '../lib/logger.js';
+import { hasPremium } from '../lib/premium.js';
 import { getPreferences } from './preferenceService.js';
 
 const log = createLogger('digest');
@@ -136,11 +137,12 @@ export const buildDigest = async (userId, { date = new Date(), force = false } =
 export const deliverDueDigests = async () => {
   const preferences = await prisma.preference.findMany({
     where: { digestEnabled: true },
-    include: { user: { select: { id: true } } },
+    include: { user: { select: { id: true, premiumExpiresAt: true } } },
   });
 
   let delivered = 0;
   for (const preference of preferences) {
+    if (!hasPremium(preference.user)) continue;
     try {
       const [hours, minutes] = preference.digestTime.split(':').map(Number);
       const now = new Date();

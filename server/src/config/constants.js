@@ -75,3 +75,6 @@ export const CATEGORY_KEYWORDS = {
   PROMOTIONS: ['offer', 'sale', 'unsubscribe', 'newsletter', 'deal', 'limited time', 'coupon', '% off'],
   SOCIAL: ['invitation', 'linkedin', 'follow', 'connected', 'event', 'community'],
 };
+
+// Maximum number of VIP contacts per user.
+export const MAX_VIP_CONTACTS = 5;

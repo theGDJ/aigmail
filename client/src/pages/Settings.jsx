@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { emailApi } from '../services/index.js';
+import VipContacts from '../components/VipContacts.jsx';
+import AssistantSettings from '../components/AssistantSettings.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { SectionTitle, Spinner } from '../components/ui.jsx';
 import { formatDate, titleCase } from '../utils/format.js';
@@ -21,7 +23,7 @@ const TOGGLE = ({ label, hint, checked, onChange }) => (
 );
 
 export const Settings = () => {
-  const { preference, meta, accounts, updatePreference, refresh } = useAuth();
+  const { user, preference, meta, accounts, updatePreference, refresh } = useAuth();
   const toast = useToast();
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -87,6 +89,14 @@ export const Settings = () => {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
+        <VipContacts />
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="font-semibold text-slate-900">Premium AI access</h2>
+          <p className="mt-2 text-sm text-slate-600">{user?.premium ? 'Premium is active.' : 'AI analysis, replies, translations and Mail Assistant require premium. Your inbox and manual replies remain free.'}</p>
+          <p className="mt-2 text-sm text-slate-600">{meta.capabilities?.premiumPriceLabel || 'Pricing will be configured later.'} No checkout or payment is available yet; contact your administrator to request access.</p>
+          <button type="button" className="btn-secondary mt-3" onClick={refresh}>Refresh access</button>
+        </section>
+        <AssistantSettings />
         {/* AI preferences */}
         <div className="card space-y-4 p-5">
           <SectionTitle>AI preferences</SectionTitle>
